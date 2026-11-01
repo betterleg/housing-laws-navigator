@@ -1,0 +1,12 @@
+# Source lives in releases, never in commits
+*.zip
+work/
+_site/
+
+# never commit secrets
+.env
+.env.*
+*.pem
+*.key
+secrets/
+credentials*

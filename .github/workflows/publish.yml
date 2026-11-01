@@ -1,0 +1,65 @@
+name: Rebuild and publish
+
+# Rebuilds the Housing Laws Navigator from the source.zip attached to the latest release and the Legislature's data
+# in betterleg/ca-statute-snapshot, checks it, and publishes it to GitHub Pages. The source is kept in releases, not
+# in commits, so the repository itself stays a README, this workflow and .gitignore; old releases can be deleted.
+# Runs daily after the daily bills run, when a release is published, and by hand. A failed check leaves the site as it was.
+on:
+  schedule:
+    - cron: "20 15 * * *"
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Get the source from the latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo "$GITHUB_REPOSITORY" --pattern source.zip --dir .
+          unzip -q source.zip -d work
+          pip install --quiet beautifulsoup4
+
+      - name: Get the latest Code text and bills (GitHub copy of the Legislature's data)
+        working-directory: work/housing-nav
+        run: python tools/statute_sync.py --fetch-only
+
+      - name: Build the public site
+        working-directory: work/housing-nav
+        env:
+          HLN_PUBLIC: "1"
+          PYTHONHASHSEED: "0"
+        run: |
+          python build.py | tail -3
+          python tools/pages_export.py "$GITHUB_WORKSPACE/_site"
+
+      - name: Check it before publishing
+        working-directory: work/housing-nav
+        run: python tools/pages_check.py "$GITHUB_WORKSPACE/_site"
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - id: deployment
+        uses: actions/deploy-pages@v4
