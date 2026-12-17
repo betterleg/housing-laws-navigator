@@ -26,7 +26,7 @@ jobs:
     timeout-minutes: 30
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      url: ${{ steps.deployment.outputs.page_url || steps.deployment2.outputs.page_url }}
     steps:
       - uses: actions/setup-python@v6
         with:
@@ -61,5 +61,19 @@ jobs:
         with:
           path: _site
 
+      # GitHub sometimes cannot see the just-uploaded site for a few seconds ("No artifacts named github-pages"):
+      # wait briefly, and if the deploy still fails, wait a minute and try once more.
+      - name: Wait for the upload to register
+        run: sleep 15
+
       - id: deployment
+        continue-on-error: true
+        uses: actions/deploy-pages@v5
+
+      - name: Wait before retrying the deploy
+        if: steps.deployment.outcome == 'failure'
+        run: sleep 60
+
+      - id: deployment2
+        if: steps.deployment.outcome == 'failure'
         uses: actions/deploy-pages@v5
